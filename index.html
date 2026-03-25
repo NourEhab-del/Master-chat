@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VWEO Chat System - Nour</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <style>
+        :root { --neon: #00ff00; --off: #ff0000; --bg: #050505; }
+        body { background: var(--bg); color: var(--neon); font-family: sans-serif; margin: 0; padding: 15px; direction: rtl; }
+        .container { max-width: 450px; margin: auto; }
+        
+        /* مؤشر السيرفر */
+        .server-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 15px; font-weight: bold; border: 1px solid #222; padding: 10px; border-radius: 50px; }
+        .dot { width: 12px; height: 12px; border-radius: 50%; }
+        .online { color: var(--neon); }
+        .online .dot { background: var(--neon); box-shadow: 0 0 10px var(--neon); }
+        .offline { color: var(--off); }
+        .offline .dot { background: var(--off); box-shadow: 0 0 10px var(--off); }
+
+        .id-box { background: #111; padding: 15px; border-radius: 15px; text-align: center; border: 1px dashed #333; margin-bottom: 15px; }
+        .id-number { font-size: 1.6rem; color: #fff; display: block; font-weight: bold; margin-top: 5px; letter-spacing: 2px; }
+
+        .chat-card { background: #111; border-radius: 20px; border: 1px solid #222; height: 400px; display: flex; flex-direction: column; overflow: hidden; }
+        #messages { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; background: #080808; }
+        
+        /* رسائل الطرفين */
+        .m { padding: 10px; border-radius: 12px; background: #222; border: 1px solid #333; max-width: 80%; color: #fff; align-self: flex-start; }
+        .me { align-self: flex-end; border-color: var(--neon); background: #002200; color: #fff; }
+        .m b { font-size: 0.7rem; color: var(--neon); display: block; margin-bottom: 4px; }
+
+        .input-area { display: flex; padding: 10px; background: #000; gap: 5px; }
+        input { background: #111; border: 1px solid #333; color: #fff; padding: 10px; border-radius: 8px; outline: none; }
+        #target-id { width: 110px; text-align: center; }
+        #msg-input { flex: 1; }
+        button { background: var(--neon); color: #000; border: none; padding: 10px 15px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="status-indicator" class="server-status offline">
+        <span class="dot"></span>
+        <span id="status-text">جاري فحص الاتصال...</span>
+    </div>
+
+    <div class="id-box">
+        <small style="color:#888">رقم الـ ID الخاص بك (10 أرقام):</small>
+        <span class="id-number" id="my-id">----------</span>
+    </div>
+
+    <div class="chat-card">
+        <div id="messages"></div>
+        <div class="input-area">
+            <input type="number" id="target-id" placeholder="ID الصديق">
+            <input type="text" id="msg-input" placeholder="اكتب رسالة...">
+            <button onclick="send()">إرسال</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// 1. إعدادات فيربيز الخاصة بمشروعك
+const firebaseConfig = {
+    apiKey: "AIzaSyDoCMDDboGlgvcqPrKe0iu04Y1xnjAntro",
+    authDomain: "haker-2444d.firebaseapp.com",
+    databaseURL: "https://haker-2444d-default-rtdb.firebaseio.com",
+    projectId: "haker-2444d",
+    storageBucket: "haker-2444d.firebasestorage.app",
+    messagingSenderId: "213330360128",
+    appId: "1:213330360128:web:f5d6908d1ca7764de62ca5"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// 2. توليد ID من 10 أرقام وحفظه للأبد
+let myID = localStorage.getItem('vweo_id_10') || Math.floor(1000000000 + Math.random() * 9000000000).toString();
+localStorage.setItem('vweo_id_10', myID);
+document.getElementById('my-id').innerText = myID;
+
+// 3. اختبار الاتصال الحقيقي بالسيرفر
+const statusDiv = document.getElementById('status-indicator');
+const statusText = document.getElementById('status-text');
+
+db.ref('.info/connected').on('value', (snap) => {
+    if (snap.val() === true) {
+        statusDiv.className = "server-status online";
+        statusText.innerText = "Online";
+    } else {
+        statusDiv.className = "server-status offline";
+        statusText.innerText = "Offline";
+    }
+});
+
+// 4. نظام المراقبة التلقائية للرسائل الواردة (حل مشكلة الطرف الواحد)
+db.ref('rooms').on('child_added', (snapshot) => {
+    const roomID = snapshot.key;
+    if (roomID.includes(myID)) {
+        listenToChat(roomID);
+    }
+});
+
+// 5. وظائف الإرسال والاستقبال
+function send() {
+    const to = document.getElementById('target-id').value;
+    const txt = document.getElementById('msg-input').value;
+    
+    if(!to || !txt || to.length < 10) {
+        alert("تأكد من إدخال 10 أرقام للـ ID");
+        return;
+    }
+
+    const roomID = [myID, to].sort().join('_');
+    
+    db.ref('rooms/' + roomID).push({
+        sender: myID,
+        text: txt,
+        time: firebase.database.ServerValue.TIMESTAMP
+    });
+
+    document.getElementById('msg-input').value = '';
+    listenToChat(roomID);
+}
+
+function listenToChat(roomID) {
+    db.ref('rooms/' + roomID).limitToLast(20).on('value', (snap) => {
+        const box = document.getElementById('messages');
+        box.innerHTML = '';
+        snap.forEach(child => {
+            const m = child.val();
+            // لو أنا الراسل يبقى me (يمين)، لو حد تاني يبقى m (شمال)
+            const isMe = m.sender === myID ? 'me' : '';
+            box.innerHTML += `<div class="m ${isMe}"><b>ID: ${m.sender}</b>${m.text}</div>`;
+        });
+        box.scrollTop = box.scrollHeight;
+    });
+}
+</script>
+</body>
+</html>
